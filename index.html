@@ -4,12 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>คิดเงินเดือน</title>
-<link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#2251CC">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
@@ -308,8 +302,7 @@ h2 small{color:var(--muted);font-weight:500;font-size:.84rem}
     </div>
     <h2>ชั่วโมงทั้งปีแยกประเภท</h2>
     <div class="card"><div class="brk" id="yBrk" style="border-top:0"></div></div>
-    <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="ghost" id="export">ดาวน์โหลด CSV</button><button class="ghost" id="bk">สำรองข้อมูล</button><button class="ghost" id="rs">นำเข้าไฟล์สำรอง</button><input type="file" id="rsFile" accept=".json,application/json" hidden></div>
-    <p class="hint" style="text-align:center">ข้อมูลเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น ควรกด "สำรองข้อมูล" เป็นระยะ</p>
+    <div style="display:flex;justify-content:center;margin-top:14px"><button class="ghost" id="export" hidden>ดาวน์โหลด CSV</button></div>
   </section>
 
   <!-- ตั้งค่า -->
@@ -349,7 +342,7 @@ h2 small{color:var(--muted);font-weight:500;font-size:.84rem}
     <h2>ตัวคูณแต่ละประเภท</h2>
     <div class="card" id="mults"></div>
     <p class="hint">เช่น OT วันปกติ 1.5 เท่า หมายถึงได้ค่าแรง × 1.5 ต่อชั่วโมง</p>
-    <p class="foot" id="where">บันทึกไว้ในเบราว์เซอร์เครื่องนี้</p>
+    <p class="foot" id="where">บันทึกไว้ในเครื่องนี้</p>
   </section>
 </main>
 
@@ -414,8 +407,9 @@ function norm(d, h){
   else { x[0] += x[2]; x[1] += x[3]; x[2] = 0; x[3] = 0; }
   return x;
 }
-const DEFAULT_SETTINGS = { mult:[1,1.5,1.5,2,0.5,1], rates:{"2026-01":10320,"2027-01":10700}, satOff:true, fxMode:"auto", fxManual:0.02547, firstPeriod:null, firstStart:null, endOverride:{} };
+const DEFAULT_SETTINGS = { mult:[1,1.5,1.5,2,0.5,1], rates:{}, satOff:true, fxMode:"auto", fxManual:0.02547, firstPeriod:null, firstStart:null, endOverride:{} };
 const LS_KEY = "payroll-v1";
+const SEED = {"settings": {"endOverride": {"2026-12": "2026-12-31"}, "firstPeriod": "2026-01", "firstStart": "2026-01-01", "mult": [1, 1.5, 1.5, 2, 0.5, 1], "rates": {"2026-01": 10320, "2027-01": 10700}, "satOff": true}, "periods": {}};
 const $ = id => document.getElementById(id);
 const cvar = k => "var(--c" + k + ")";
 
@@ -449,6 +443,14 @@ const fmtD = s => { const d = parse(s); return d.getDate() + "/" + pad(d.getMont
 const today = iso(new Date());
 let cur = periodFor(today);
 let year = Number(cur.slice(0,4));
+const bootCur = cur, bootYear = year;
+let booted = false;
+// หลังโหลดการตั้งค่า (เช่น ธ.ค. ปิดวันที่ 31) ให้หางวดของวันนี้ใหม่ ถ้าผู้ใช้ยังไม่ได้เลื่อนงวดเอง
+function syncCur(){
+  const k = periodFor(today);
+  if (cur === bootCur) cur = k;
+  if (year === bootYear) year = Number(k.slice(0,4));
+}
 
 /* ---------- money ---------- */
 const won = n => "₩" + Math.round(n).toLocaleString("en-US");
@@ -468,7 +470,7 @@ function calc(k){
 const dayPay = (k, h) => h.reduce((s, x, i) => s + (Number(x)||0) * rateFor(k) * settings.mult[i], 0);
 
 /* ---------- storage ---------- */
-function loadLocal(){ try { const o = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); if (o.settings) settings = { ...DEFAULT_SETTINGS, ...o.settings }; periods = o.periods || {}; } catch {} }
+function loadLocal(){ try { const o = JSON.parse(localStorage.getItem(LS_KEY) || "null") || SEED; if (o.settings) settings = { ...DEFAULT_SETTINGS, ...o.settings }; periods = o.periods || {}; } catch {} }
 function saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify({ settings, periods })); } catch {} }
 async function persistPeriod(k){
   const body = { days: (periods[k] || {}).days || {} };
@@ -972,33 +974,43 @@ function editRate(){
 }
 
 /* ---------- export ---------- */
-function saveFile(name, blob){
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-}
-function backup(){ saveFile("สำรองเงินเดือน-" + today + ".json", new Blob([JSON.stringify({ app:"payroll", settings, periods }, null, 1)], { type:"application/json" })); toast("ดาวน์โหลดไฟล์สำรองแล้ว"); }
-function restore(file){
-  const r = new FileReader();
-  r.onload = () => {
-    try {
-      const o = JSON.parse(r.result);
-      if (!o || !o.periods || !o.settings) throw 0;
-      if (!confirm("นำเข้าข้อมูลจากไฟล์นี้? ข้อมูลในเครื่องตอนนี้จะถูกแทนที่")) return;
-      settings = { ...DEFAULT_SETTINGS, ...o.settings }; periods = o.periods; saveLocal(); renderAll(); toast("นำเข้าข้อมูลแล้ว");
-    } catch { toast("ไฟล์ไม่ถูกต้อง"); }
-  };
-  r.readAsText(file);
-}
-async function exportCsv(){
+async function exportCsv(dl){
   const rows = [["งวด","วันที่", ...ITEMS, "ค่าแรง/ชม.", "เงิน (₩)"]];
   for (const k of Object.keys(periods).sort()) for (const d of daysOf(k)) {
     const raw = ((periods[k].days) || {})[d]; if (!raw) continue; const h = norm(d, raw);
     rows.push([k, d, ...h, rateFor(k), Math.round(dayPay(k, h))]);
   }
   const csv = "\uFEFF" + rows.map(r => r.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(",")).join("\r\n");
-  saveFile("เงินเดือน-" + today + ".csv", new Blob([csv], { type:"text/csv" }));
+  try { await dl.save({ filename: "เงินเดือน-" + today + ".csv", data: new Blob([csv], { type:"text/csv" }) }); }
+  catch (e) { if (e && e.code !== "declined") toast("ดาวน์โหลดไม่สำเร็จ"); }
 }
 
+/* ---------- cloud ---------- */
+async function initCloud(){
+  if (!window.claude || !window.claude.use) {
+    const b = $("export"); b.hidden = false;
+    b.onclick = () => exportCsv({ save: async ({ filename, data }) => { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } });
+    return;
+  }
+  const [db, user, dl] = await Promise.all([claude.use("db"), claude.use("user"), claude.use("downloads")]);
+  if (dl) { const b = $("export"); b.hidden = false; b.onclick = () => exportCsv(dl); }
+  const uid = user ? await user.id() : null;
+  if (!db || !uid) return;
+  const c = db.collection("data/users/" + uid);
+  c.onSnapshot(snap => {
+    col = c;
+    $("where").textContent = "บันทึกในบัญชีของคุณ เปิดเครื่องไหนก็เห็น";
+    const p = {}; let s = null;
+    for (const d of snap.docs) {
+      if (d.id === "settings") s = d.data();
+      else if (d.id.startsWith("p")) { const x = d.data() || {}; p[d.id.slice(1)] = { days: { ...(x.days || {}) } }; if (x.slip) p[d.id.slice(1)].slip = { ...x.slip }; }
+    }
+    if (s) settings = { ...DEFAULT_SETTINGS, ...structuredClone(s) };
+    periods = p;
+    if (!booted) { booted = true; syncCur(); }
+    if (!sheetOpen()) renderAll();
+  }, () => { col = null; $("where").textContent = "บันทึกไว้ในเครื่องนี้"; });
+}
 const sheetOpen = () => $("sheet").classList.contains("open");
 
 /* ---------- wiring ---------- */
@@ -1015,12 +1027,9 @@ $("saveNext").onclick = () => saveDay(true);
 document.addEventListener("keydown", e => { if (sheetOpen() && e.key === "Escape") closeSheet(); });
 
 loadLocal();
+syncCur();
 renderAll();
-$("export").onclick = exportCsv;
-$("bk").onclick = backup;
-$("rs").onclick = () => $("rsFile").click();
-$("rsFile").onchange = e => { if (e.target.files[0]) restore(e.target.files[0]); e.target.value = ""; };
-if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+initCloud();
 </script>
 </body>
 </html>
